@@ -219,15 +219,24 @@ uv sync --extra rust            # solo una
       - Verificado sobre la implementación (`docs/design/jsx-v1.5/resultados/banco-real.md` y
         `revision-manual.md`): el banco cumple el criterio (validación +0,0033, ningún
         proyecto baja) y la revisión a mano da 45 de 45 casos correctos.
-    - **Defecto conocido, sin arreglar (anterior a la v1.5):** `import type { X } from "./m"`
-      escrito *antes* de `import { Y } from "./m"` hace perder el import de valores. Los dos
-      dan el mismo id de nodo import, `_assemble_graph` se queda con el primero, y el de tipos
-      no lleva símbolos ni `_TS_SOURCE_MODULE`.
-      - Resultado: ninguna `calls` ni `renders` hacia `./m` desde ese fichero, en las dos
-        ramas.
-      - En el otro orden, con `type` en línea o con dos imports de valores, funciona.
-      - En el HEAD del banco afecta a unos 47 ficheros de hono y 1 de PrismaStats.
-      - Arreglarlo cambia las `calls` y el grafo medido.
+    - **Un `import type` ya no pisa al import de valores** (v1.5.1, #107, diseño y criterio
+      en `docs/design/import-type-v1.5.1.md`).
+      - Todos los imports de un módulo en un ámbito dan el mismo id de nodo import.
+        `_assemble_graph` se quedaba con el primero, así que `import type { X } from "./m"`
+        (o `import "./m"` en tree-sitter) escrito *antes* de `import { Y } from "./m"` dejaba
+        un nodo sin símbolos ni `_TS_SOURCE_MODULE`. No salía ninguna `calls` ni `renders`
+        hacia `./m` desde ese fichero, en las dos ramas, desde la v1.4.
+      - Ahora `_import_yields` hace que un nodo import sin símbolos ceda su sitio al que sí
+        los tiene. Un import de tipos solo sigue dando el mismo nodo y su `imports_from`.
+        Dos imports de valores siguen quedándose con el primero.
+      - Un `export … from` no crea nodo import en ninguna rama.
+      - Lo fija `TestTSTypeImportDoesNotHideTheValueImport`.
+    - **Falso positivo conocido, anterior y sin arreglar** (§5 del mismo diseño):
+      `import { other } from "./m"` seguido de `import D from "./m"` hace que `D()` salga
+      `calls → other`. El default se resuelve con «el único símbolo del nodo» y el nodo que
+      sobrevive es el del import con nombre.
+      - En el HEAD del banco no aparece.
+      - Lo marca un test `xfail(strict=True)`; arreglarlo es decisión del autor.
   - **Go** (regex-primario, sin gramática): los métodos se **anidan bajo su
     receiver** — `pkg.Struct.Method`, no `pkg.Method`. Antes el receiver se
     descartaba en un grupo no-capturador de `_GO_FUNC_RE`.

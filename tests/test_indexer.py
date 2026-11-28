@@ -3874,6 +3874,193 @@ class TestTSRenderEdges:
                 assert e["target"] not in imports and e["target"] in ids and e["source"] in ids
 
 
+_M = ("export interface DialogProps { a: number }\n"
+      "export const Dialog = (p: DialogProps) => { return <div />; };\n"
+      "export function helper() { return 1; }\n"
+      "export function other() { return 2; }\n"
+      "export default function Panel() { return <section />; }\n")
+_PAGE_BODY = ("export function Page(p: DialogProps) {\n"
+              "  helper();\n"
+              "  return <Dialog a={1} />;\n"
+              "}\n")
+_FROM = '"../components/m"'
+_VALUE = f"import {{ Dialog, helper }} from {_FROM};\n"
+_BOTH_EDGES = {("calls", "components.m.helper"), ("renders", "components.m.Dialog")}
+
+
+class TestTSTypeImportDoesNotHideTheValueImport:
+    """#107 (v1.5.1, docs/design/import-type-v1.5.1.md): a type-only import and a value
+    import of one module share an import node id. The type-only one keeps behaving as
+    it did; it just no longer overwrites the value import, on both branches."""
+
+    BOTH = pytest.mark.parametrize("tree_sitter", [True, False], ids=["treesitter", "regex"])
+
+    def _graph(self, tmp_path, monkeypatch, tree_sitter, page, extra=None):
+        if tree_sitter and not _TREE_SITTER_AVAILABLE:
+            pytest.skip("requires the 'ts' extra")
+        monkeypatch.setattr(indexer_mod, "_TREE_SITTER_AVAILABLE", tree_sitter)
+        files = {"components/m.tsx": _M, "app/page.tsx": page, **(extra or {})}
+        for rel, text in files.items():
+            path = tmp_path / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        return indexer_mod.index_project(tmp_path)
+
+    @staticmethod
+    def _out(graph, source="app.page.Page"):
+        """(relation, target) of every edge leaving *source* towards components.m."""
+        return {(e["relation"], e["target"]) for e in graph["links"]
+                if e["source"] == source and e["target"].startswith("components.m")}
+
+    @staticmethod
+    def _import_nodes(graph, file_id="app.page"):
+        return [n for n in graph["nodes"]
+                if n.get("type") == "import" and n["id"].startswith(f"{file_id}.import_")]
+
+    # 1. import type before and after the value import ---------------------------
+
+    @BOTH
+    def test_import_type_before_the_value_import(self, tmp_path, monkeypatch, tree_sitter):
+        page = f"import type {{ DialogProps }} from {_FROM};\n" + _VALUE + _PAGE_BODY
+        graph = self._graph(tmp_path, monkeypatch, tree_sitter, page)
+        assert self._out(graph) == _BOTH_EDGES
+        # one import node, the value import's, where it stands in the file
+        [node] = self._import_nodes(graph)
+        assert (node["id"], node["source_location"]) == ("app.page.import_m", "L2")
+
+    @BOTH
+    def test_import_type_after_the_value_import(self, tmp_path, monkeypatch, tree_sitter):
+        page = _VALUE + f"import type {{ DialogProps }} from {_FROM};\n" + _PAGE_BODY
+        graph = self._graph(tmp_path, monkeypatch, tree_sitter, page)
+        assert self._out(graph) == _BOTH_EDGES
+        [node] = self._import_nodes(graph)
+        assert node["source_location"] == "L1"
+
+    # 2. the modifier inside the braces ------------------------------------------
+
+    @BOTH
+    @pytest.mark.parametrize("clause", ["type DialogProps, Dialog, helper",
+                                        "Dialog, type DialogProps, helper"],
+                             ids=["first", "middle"])
+    def test_type_modifier_inside_the_braces(self, tmp_path, monkeypatch, tree_sitter,
+                                             clause):
+        page = f"import {{ {clause} }} from {_FROM};\n" + _PAGE_BODY
+        graph = self._graph(tmp_path, monkeypatch, tree_sitter, page)
+        assert self._out(graph) == _BOTH_EDGES
+
+    # 3. import type X from: a default type import -------------------------------
+
+    @BOTH
+    @pytest.mark.parametrize("before", [True, False], ids=["before", "after"])
+    def test_default_type_import_beside_the_value_import(self, tmp_path, monkeypatch,
+                                                         tree_sitter, before):
+        typed = f"import type Panel from {_FROM};\n"
+        page = (typed + _VALUE if before else _VALUE + typed) + _PAGE_BODY
+        graph = self._graph(tmp_path, monkeypatch, tree_sitter, page)
+        assert self._out(graph) == _BOTH_EDGES
+
+    @BOTH
+    def test_default_type_import_alone_reaches_nothing(self, tmp_path, monkeypatch,
+                                                       tree_sitter):
+        page = (f"import type Panel from {_FROM};\n"
+                "export function Page(p: Panel) { return 1; }\n")
+        graph = self._graph(tmp_path, monkeypatch, tree_sitter, page)
+        assert self._out(graph) == set()
+        [node] = self._import_nodes(graph)
+        assert node["id"] == "app.page.import_m"
+
+    # 4. export type { X } from and export { Y } from the same module ------------
+
+    @BOTH
+    def test_re_exports_make_no_import_node_and_hide_nothing(self, tmp_path, monkeypatch,
+                                                            tree_sitter):
+        barrel = (f"export type {{ DialogProps }} from {_FROM};\n"
+                  f"export {{ Dialog, helper }} from {_FROM};\n"
+                  f"import {{ helper }} from {_FROM};\n"
+                  "export function wrap() { return helper(); }\n")
+        graph = self._graph(tmp_path, monkeypatch, tree_sitter, _VALUE + _PAGE_BODY,
+                            extra={"app/barrel.ts": barrel})
+        # the re-exports make no import node: the barrel's only one is its import
+        [node] = self._import_nodes(graph, "app.barrel")
+        assert node["source_location"] == "L3"
+        assert self._out(graph, "app.barrel.wrap") == {("calls", "components.m.helper")}
+        assert self._out(graph) == _BOTH_EDGES
+
+    @BOTH
+    def test_re_exports_beside_an_import_type_first(self, tmp_path, monkeypatch,
+                                                   tree_sitter):
+        barrel = (f"export type {{ DialogProps }} from {_FROM};\n"
+                  f"export {{ Dialog }} from {_FROM};\n"
+                  f"import type {{ DialogProps as P }} from {_FROM};\n"
+                  f"import {{ helper }} from {_FROM};\n"
+                  "export function wrap(p: P) { return helper(); }\n")
+        graph = self._graph(tmp_path, monkeypatch, tree_sitter, _VALUE + _PAGE_BODY,
+                            extra={"app/barrel.ts": barrel})
+        assert self._out(graph, "app.barrel.wrap") == {("calls", "components.m.helper")}
+
+    # 5. two value imports of the same module ------------------------------------
+
+    @BOTH
+    @pytest.mark.parametrize("order", [0, 1], ids=["dialog-first", "helper-first"])
+    def test_two_named_value_imports(self, tmp_path, monkeypatch, tree_sitter, order):
+        lines = [f"import {{ Dialog }} from {_FROM};\n", f"import {{ helper }} from {_FROM};\n"]
+        page = "".join(lines if order == 0 else lines[::-1]) + _PAGE_BODY
+        graph = self._graph(tmp_path, monkeypatch, tree_sitter, page)
+        assert self._out(graph) == _BOTH_EDGES
+
+    @BOTH
+    def test_default_value_import_before_a_named_one(self, tmp_path, monkeypatch,
+                                                     tree_sitter):
+        page = (f"import Panel from {_FROM};\n" + _VALUE
+                + "export function Page(p: any) {\n  helper();\n  Panel();\n"
+                  "  return <Dialog a={1} />;\n}\n")
+        graph = self._graph(tmp_path, monkeypatch, tree_sitter, page)
+        assert self._out(graph) == _BOTH_EDGES | {("calls", "components.m.Panel")}
+
+    @BOTH
+    @pytest.mark.xfail(strict=True, reason=(
+        "older false positive, out of #107 (docs/design/import-type-v1.5.1.md §5): a "
+        "default import after a named one resolves through the named import's only symbol"))
+    def test_default_value_import_after_a_named_one_never_reaches_the_named_symbol(
+            self, tmp_path, monkeypatch, tree_sitter):
+        page = (f"import {{ other }} from {_FROM};\nimport Panel from {_FROM};\n"
+                "export function Page() { return Panel(); }\n")
+        graph = self._graph(tmp_path, monkeypatch, tree_sitter, page)
+        assert ("calls", "components.m.other") not in self._out(graph)
+
+    # 6. a type-only import alone behaves as it did --------------------------------
+
+    @BOTH
+    def test_a_type_only_import_alone_is_unchanged(self, tmp_path, monkeypatch, tree_sitter):
+        page = (f"import type {{ DialogProps }} from {_FROM};\n"
+                "export function Page(p: DialogProps) { return 1; }\n")
+        graph = self._graph(tmp_path, monkeypatch, tree_sitter, page)
+        assert [{k: n[k] for k in ("id", "label", "type", "source_location")}
+                for n in self._import_nodes(graph)] == [
+            {"id": "app.page.import_m", "label": "../components/m", "type": "import",
+             "source_location": "L1"}]
+        page_edges = {(e["source"], e["target"], e["relation"]) for e in graph["links"]
+                      if e["source"].startswith("app.page")}
+        assert page_edges == {("app.page", "app.page.import_m", "imports_from"),
+                              ("app.page", "app.page.Page", "contains")}
+
+    @BOTH
+    def test_a_side_effect_import_before_the_value_import_hides_nothing(
+            self, tmp_path, monkeypatch, tree_sitter):
+        # the same rule: an import node with no symbols yields to one that has them
+        page = f"import {_FROM};\n" + _VALUE + _PAGE_BODY
+        graph = self._graph(tmp_path, monkeypatch, tree_sitter, page)
+        assert self._out(graph) == _BOTH_EDGES
+
+    @BOTH
+    def test_both_branches_agree(self, tmp_path, monkeypatch, tree_sitter):
+        page = (f"import type {{ DialogProps }} from {_FROM};\n"
+                f"import type Panel from {_FROM};\n" + _VALUE + _PAGE_BODY)
+        graph = self._graph(tmp_path, monkeypatch, tree_sitter, page)
+        assert self._out(graph) == _BOTH_EDGES
+        assert not any(k.startswith("_") for n in graph["nodes"] for k in n)
+
+
 class TestTSModulePathResolution:
     """_ts_resolve_module_path — specifier to dotted module id."""
 

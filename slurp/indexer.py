@@ -7779,6 +7779,21 @@ def index_project(
     return _assemble_graph(all_nodes, all_edges, ignore)
 
 
+def _import_yields(kept: dict, new: dict) -> bool:
+    """Whether the import node *kept* gives its id to *new*, which shares it.
+
+    # DECISION (#107, docs/design/import-type-v1.5.1.md): every import statement of
+    # one module in one scope gets the same node id, and the first one used to win.
+    # `import type { X } from "./m"` written before `import { Y } from "./m"` then
+    # left a node with no symbols and no source module, and no call or JSX usage
+    # from that file reached ./m. A type-only (or side-effect) import still makes
+    # the same node when it stands alone; it only no longer hides a value import.
+    # Two value imports keep the first one, as before.
+    """
+    return (kept.get("type") == "import" and new.get("type") == "import"
+            and not kept.get(_TS_IMPORTED_SYMBOLS) and bool(new.get(_TS_IMPORTED_SYMBOLS)))
+
+
 def _assemble_graph(
     all_nodes: list[dict],
     all_edges: list[dict],
@@ -7792,20 +7807,25 @@ def _assemble_graph(
     kept graph plus freshly parsed files and get the graph a full index builds.
 
     Args:
-        all_nodes: Nodes from every file, in file order (first id wins).
+        all_nodes: Nodes from every file, in file order (first id wins, but an
+            import node without symbols yields to one with them: see
+            _import_yields).
         all_edges: Edges from every file, pending cross-file calls included.
         ignore: Optional SlurpIgnore rules to apply.
 
     Returns:
         dict with 'nodes', 'links', 'built_at_commit' keys (graphify-compatible).
     """
-    # Deduplicate nodes by id (first occurrence wins)
-    seen_ids: set[str] = set()
+    # Deduplicate nodes by id: the first occurrence wins, in its place.
+    position: dict[str, int] = {}
     unique_nodes: list[dict] = []
     for n in all_nodes:
-        if n["id"] not in seen_ids:
-            seen_ids.add(n["id"])
+        at = position.get(n["id"])
+        if at is None:
+            position[n["id"]] = len(unique_nodes)
             unique_nodes.append(n)
+        elif _import_yields(unique_nodes[at], n):
+            unique_nodes[at] = n
 
     if ignore is not None:
         unique_nodes = [n for n in unique_nodes if not ignore.should_ignore(n, n["id"])]
