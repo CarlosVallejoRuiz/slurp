@@ -14,7 +14,8 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
 # DECISION: resolved once at import, not per file. tree-sitter is an optional
-# extra (`uv sync --extra ts`), so its absence is a supported configuration and
+# extra (`pip install "slurp-graph[ts]"`, or `uv tool install` with every extra
+# in use; see cli._install_hint), so its absence is a supported configuration and
 # must stay silent — but a parse failure while it IS installed is a real problem
 # and gets reported. The two cases never share an except block.
 try:

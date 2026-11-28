@@ -1017,11 +1017,14 @@ class TestParserSummary:
 
 class TestParserSummaryCLI:
     @staticmethod
-    def _project(tmp_path, python=True, ts=False, go=False):
+    def _project(tmp_path, python=True, ts=False, go=False, java=False):
         if python:
             (tmp_path / "a.py").write_text("def hello():\n    pass\n", encoding="utf-8")
         if ts:
             (tmp_path / "b.ts").write_text(TS_RICH_CLASS, encoding="utf-8")
+        if java:
+            (tmp_path / "D.java").write_text(
+                "class D {\n  void run() { helper(); }\n  void helper() {}\n}\n", encoding="utf-8")
         if go:
             (tmp_path / "c.go").write_text(
                 "package main\n\nfunc Handle() error { return nil }\n", encoding="utf-8")
@@ -1054,19 +1057,58 @@ class TestParserSummaryCLI:
         result = self._run(tmp_path, ts=True)
         assert "TypeScript (regex fallback)" in result.output
 
+    # v1.5.1: the hint gave `uv sync --extra ts`, which only works in a clone of the
+    # repository, and named the ts extra whatever language had fallen back.
+    _UV_TOOL_NOTE = ("uv tool install replaces the extras installed before: "
+                     "name every extra you use in one command")
+
     def test_install_hint_shown_on_fallback(self, tmp_path, monkeypatch):
         monkeypatch.setattr(indexer_mod, "_TREE_SITTER_AVAILABLE", False)
         result = self._run(tmp_path, ts=True)
-        assert "uv sync --extra ts" in result.output
+        assert result.exit_code == 0, result.output
+        assert "Install the 'ts' extra for full TypeScript support:" in result.output
+        assert 'pip install "slurp-graph[ts]"' in result.output
+        assert 'uv tool install "slurp-graph[ts]"' in result.output
+        assert self._UV_TOOL_NOTE in result.output
+        assert "uv sync" not in result.output
+
+    def test_install_hint_names_the_extra_of_the_language_that_fell_back(
+            self, tmp_path, monkeypatch):
+        monkeypatch.setattr(indexer_mod, "_JAVA_TS_AVAILABLE", False)
+        result = self._run(tmp_path, python=False, java=True)
+        assert "Java (regex fallback)" in result.output
+        assert "Install the 'java' extra for full Java support:" in result.output
+        assert 'pip install "slurp-graph[java]"' in result.output
+        assert 'uv tool install "slurp-graph[java]"' in result.output
+        assert "[ts]" not in result.output and "'ts'" not in result.output
+
+    def test_install_hint_asks_for_every_missing_extra_together(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(indexer_mod, "_TREE_SITTER_AVAILABLE", False)
+        monkeypatch.setattr(indexer_mod, "_JAVA_TS_AVAILABLE", False)
+        result = self._run(tmp_path, ts=True, java=True)
+        assert ("Install the 'ts' and 'java' extras for full TypeScript and Java support:"
+                in result.output)
+        assert 'pip install "slurp-graph[ts,java]"' in result.output
+        assert 'uv tool install "slurp-graph[ts,java]"' in result.output
 
     @pytest.mark.skipif(not _TREE_SITTER_AVAILABLE, reason="requires the 'ts' extra")
     def test_no_install_hint_when_tree_sitter_present(self, tmp_path):
         result = self._run(tmp_path, ts=True)
-        assert "uv sync --extra ts" not in result.output
+        assert "Install the" not in result.output
+        assert "slurp-graph[" not in result.output
 
     def test_no_hint_for_a_python_only_project(self, tmp_path):
         result = self._run(tmp_path)
-        assert "uv sync --extra ts" not in result.output
+        assert "Install the" not in result.output
+        assert "slurp-graph[" not in result.output
+
+    def test_no_message_of_the_package_suggests_uv_sync(self):
+        # `uv sync --extra X` only works in a clone of the repository (and drops the
+        # extras it is not given); an installed slurp takes extras with pip or uv tool.
+        package = Path(indexer_mod.__file__).parent
+        offenders = [str(p.relative_to(package)) for p in sorted(package.rglob("*.py"))
+                     if "uv sync" in p.read_text(encoding="utf-8")]
+        assert offenders == []
 
     def test_parsers_line_precedes_saved_line(self, tmp_path):
         result = self._run(tmp_path)

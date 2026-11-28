@@ -110,6 +110,14 @@ uv sync --extra rust            # solo una
 - `slurp index` imprime siempre qué parser usó por lenguaje; un grafo degradado
   nunca debe pasar desapercibido. Con más de 4 lenguajes la línea se envuelve a
   3 por línea con 11 espacios de indentación (`format_parser_summary()`).
+- **El aviso de instalación** (`cli._install_hint`, v1.5.1) nombra los extras de los
+  lenguajes que cayeron a regex, todos en un comando, con `pip install` y con
+  `uv tool install`, y avisa de que `uv tool install` sustituye los extras anteriores.
+  - Hasta la v1.5.0 daba el comando de uv para sincronizar un clon, que solo vale dentro
+    del repositorio.
+  - Además nombraba el extra `ts` aunque el lenguaje en fallback fuera otro.
+  - Ningún texto del paquete sugiere ya ese comando:
+    `test_no_message_of_the_package_suggests_uv_sync` lo vigila.
 - **`_tree_is_broken(tree)`** — una gramática que devuelve un árbol con nodos
   `ERROR` no lanza excepción: el visitor la recorre y pierde declaraciones
   enteras en silencio. Tras **cada** parseo se comprueba `root_node.has_error`;

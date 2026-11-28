@@ -1650,11 +1650,11 @@ project indexes to 1638 nodes and 2284 edges):
 ```
 ✓ 1577 nodes · 2113 edges · 185 files
   Parsers: Python (ast) · TypeScript (regex fallback)
-  Install the 'ts' extra for full TypeScript support: uv sync --extra ts
+  Install the 'ts' extra for full TypeScript support:
+    pip install "slurp-graph[ts]"
+    uv tool install "slurp-graph[ts]"
+  uv tool install replaces the extras installed before: name every extra you use in one command, as in "slurp-graph[ts,java]".
 ```
-
-That hint's `uv sync --extra ts` only works in a clone of this repository; an installed
-slurp takes the extra with the commands under [Optional extras](#optional-extras).
 
 Python needs no extra (it uses the standard library). **Go, Lua, Elixir and
 PowerShell are indexed by regex as their primary parser** — no grammar is wired

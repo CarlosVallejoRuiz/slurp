@@ -1738,6 +1738,43 @@ def _run_smart(root: Path, out: Path, ignore, dry_run: bool,
     return True
 
 
+# The extra that brings each tree-sitter grammar (pyproject.toml's optional deps).
+_LANGUAGE_EXTRAS = {
+    "TypeScript": "ts", "Java": "java", "Rust": "rust", "C#": "csharp",
+    "Ruby": "ruby", "PHP": "php", "Kotlin": "kotlin", "Scala": "scala",
+    "Swift": "swift", "C": "cpp", "C++": "cpp",
+}
+
+
+def _install_hint(summary: list[tuple[str, str, bool]]) -> list[str]:
+    """Lines telling how to install the extras of the languages that fell back to regex.
+
+    # DECISION (v1.5.1): until v1.5.0 this gave uv's command for syncing a clone's
+    # extras, which only works in a clone of the repository, and named the ts extra
+    # whatever language had fallen back. An installed slurp takes extras with the tool that installed it:
+    # pip adds them to what is there; `uv tool install` replaces the extras of the
+    # earlier install, so every extra in use goes in one command.
+    """
+    languages = [lang for lang, _, fallback in summary if fallback and lang in _LANGUAGE_EXTRAS]
+    extras = list(dict.fromkeys(_LANGUAGE_EXTRAS[lang] for lang in languages))
+    if not extras:
+        return []
+
+    def _and(items: list[str]) -> str:
+        return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} and {items[-1]}"
+
+    noun = "extra" if len(extras) == 1 else "extras"
+    spec = f'"slurp-graph[{",".join(extras)}]"'
+    return [
+        f"  Install the {_and([repr(e) for e in extras])} {noun} for full "
+        f"{_and(languages)} support:",
+        f"    pip install {spec}",
+        f"    uv tool install {spec}",
+        "  uv tool install replaces the extras installed before: name every extra you use "
+        'in one command, as in "slurp-graph[ts,java]".',
+    ]
+
+
 def _explain_empty_graph(root: Path) -> None:
     """Say why indexing produced 0 nodes, on stderr.
 
@@ -1841,9 +1878,8 @@ def index_cmd(
             # a thinner graph is the failure mode this line exists to prevent.
             for line in format_parser_summary(summary):
                 _echo_rich(Text.from_markup(line))
-            if any(fallback for _, _, fallback in summary):
-                click.echo("  Install the 'ts' extra for full TypeScript support: "
-                           "uv sync --extra ts")
+            for line in _install_hint(summary):
+                click.echo(line)
 
         click.echo(f"  Saved: {out}")
         click.echo(f'\nNext: slurp "your query" --graph {out}')
