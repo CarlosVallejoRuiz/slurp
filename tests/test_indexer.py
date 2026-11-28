@@ -4018,15 +4018,24 @@ class TestTSTypeImportDoesNotHideTheValueImport:
         assert self._out(graph) == _BOTH_EDGES | {("calls", "components.m.Panel")}
 
     @BOTH
-    @pytest.mark.xfail(strict=True, reason=(
-        "older false positive, out of #107 (docs/design/import-type-v1.5.1.md §5): a "
-        "default import after a named one resolves through the named import's only symbol"))
+    @pytest.mark.parametrize("use", ["Panel()", "<Panel />"], ids=["call", "jsx"])
     def test_default_value_import_after_a_named_one_never_reaches_the_named_symbol(
-            self, tmp_path, monkeypatch, tree_sitter):
+            self, tmp_path, monkeypatch, tree_sitter, use):
+        # v1.5.1 (design §5): the default rule ("the import node's only symbol")
+        # applies only to a node that records a default import. The node kept here
+        # is the named import's, whose only symbol is `other`: until v1.5.0,
+        # Panel() came out as `calls -> other`. Now it is silence.
         page = (f"import {{ other }} from {_FROM};\nimport Panel from {_FROM};\n"
-                "export function Page() { return Panel(); }\n")
+                f"export function Page() {{ return {use}; }}\n")
         graph = self._graph(tmp_path, monkeypatch, tree_sitter, page)
-        assert ("calls", "components.m.other") not in self._out(graph)
+        assert self._out(graph) == set()
+
+    @BOTH
+    def test_a_default_import_alone_still_resolves(self, tmp_path, monkeypatch, tree_sitter):
+        page = (f"import Panel from {_FROM};\n"
+                "export function Page() { Panel(); return <Panel />; }\n")
+        graph = self._graph(tmp_path, monkeypatch, tree_sitter, page)
+        assert self._out(graph) == {("calls", "components.m.Panel")}  # one edge per pair
 
     # 6. a type-only import alone behaves as it did --------------------------------
 

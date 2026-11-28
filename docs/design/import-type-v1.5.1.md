@@ -93,6 +93,9 @@ Dialog2();          // sale `calls → other`
 - Queda documentado con un test `xfail(strict=True)` y pendiente de decisión del autor. Un
   arreglo posible, de una línea: aplicar la regla del default solo si el nodo import registra
   un import por defecto. No entra en #107.
+- **Arreglado en la v1.5.1 por decisión del autor (sección 6).** La regla del default solo se
+  aplica si el nodo import registra un import por defecto (`_ts_default_symbol`). El default que va
+  detrás de un import con nombre del mismo módulo pasa de una arista falsa a silencio.
 
 ## 6. Ampliación del autor tras la revisión a mano: nombres declarados dos veces
 

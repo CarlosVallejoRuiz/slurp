@@ -245,12 +245,13 @@ uv sync --extra rust            # solo una
       - Python no aplica la regla: `@overload`, `@property`/`@x.setter` y `TYPE_CHECKING`
         conservan sus aristas.
       - Lo fijan `TestTSNameDeclaredTwiceInOneScope` y `TestPythonSameNameKeepsItsEdges`.
-    - **Falso positivo conocido, anterior y sin arreglar** (§5 del mismo diseño):
-      `import { other } from "./m"` seguido de `import D from "./m"` hace que `D()` salga
-      `calls → other`. El default se resuelve con «el único símbolo del nodo» y el nodo que
-      sobrevive es el del import con nombre.
-      - En el HEAD del banco no aparece.
-      - Lo marca un test `xfail(strict=True)`; arreglarlo es decisión del autor.
+    - **El default solo se resuelve a través de un import por defecto** (v1.5.1, §5 del
+      mismo diseño, `_ts_default_symbol`). La regla «el único símbolo del nodo import» se
+      aplicaba a cualquier nodo. Tras `import { other } from "./m"`, el nodo de
+      `import D from "./m"` es el del import con nombre, así que `D()` salía `calls → other`, en
+      las dos ramas, desde la v1.4.
+      - Ahora es silencio: ese default no se resuelve.
+      - Un default solo, o el primero de su módulo, se resuelve como antes.
   - **Go** (regex-primario, sin gramática): los métodos se **anidan bajo su
     receiver** — `pkg.Struct.Method`, no `pkg.Method`. Antes el receiver se
     descartaba en un grupo no-capturador de `_GO_FUNC_RE`.

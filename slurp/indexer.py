@@ -7534,6 +7534,25 @@ def _resolve_go_cross_file_calls(
     return resolved
 
 
+def _ts_default_symbol(node: dict) -> str:
+    """The symbol a default import binds, or "" when it cannot be known.
+
+    TypeScript does not record which export is the default, so the only certain
+    match is the conventional one: a symbol in that module sharing the local
+    binding's name, which is the import node's only symbol.
+
+    # DECISION (v1.5.1, docs/design/import-type-v1.5.1.md §5): only on a node that
+    # records a default import. Every import of one module in one scope shares a
+    # node and the first one keeps it, so after `import { other } from "./m"` the
+    # node of `import D from "./m"` is the named import's, whose only symbol is
+    # `other`: D() came out as `calls -> other`, on both branches, since v1.4.
+    """
+    if node.get(_TS_IMPORT_KIND) != "default":
+        return ""
+    candidates = node.get(_TS_IMPORTED_SYMBOLS) or []
+    return candidates[0] if len(candidates) == 1 else ""
+
+
 def _resolve_ts_cross_file_calls(
     nodes: list[dict], edges: list[dict], ts_symbol_index: dict[str, str]
 ) -> list[dict]:
@@ -7584,11 +7603,7 @@ def _resolve_ts_cross_file_calls(
             continue
 
         if symbol == "default":
-            # TypeScript does not record which export is the default, so the
-            # only certain match is the conventional one: a symbol in that
-            # module sharing the local binding's name.
-            candidates = node.get(_TS_IMPORTED_SYMBOLS) or []
-            symbol = candidates[0] if len(candidates) == 1 else ""
+            symbol = _ts_default_symbol(node)
         if not symbol or symbol == "*":
             continue
 
@@ -7615,8 +7630,7 @@ def _resolve_ts_cross_file_calls(
                 continue                    # external package or type-only import
             module = node[_TS_SOURCE_MODULE]
             if symbol == "default":
-                candidates = node.get(_TS_IMPORTED_SYMBOLS) or []
-                symbol = candidates[0] if len(candidates) == 1 else ""
+                symbol = _ts_default_symbol(node)
         if not symbol or symbol == "*":
             continue
         target = _resolve_ts_symbol(module, symbol, ts_symbol_index, kinds)
