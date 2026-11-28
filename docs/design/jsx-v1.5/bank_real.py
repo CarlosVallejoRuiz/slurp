@@ -20,6 +20,7 @@ v15/src/v1.4.0, in a subprocess): it must give back the bank's stored graph, so 
 results are v1.4's. The run itself keeps to one process per worker.
 The labelled sets are re-indexed too: PrismaStats at the bank's HEAD, slurp at af2ab66.
 One JSON line per question in ~/slurp-bench/v15/bank-real/<project>.jsonl; resumable.
+`--out DIR --work DIR` (v1.5.1) put another run's results and worktrees elsewhere.
 """
 
 from __future__ import annotations
@@ -236,6 +237,7 @@ def schedule(src: str, workers: int) -> None:
                 continue
             name = pending.pop(0)
             args = ["--labelled"] if name == "--labelled" else ["--project", name]
+            args += ["--out", str(OUT), "--work", str(WORK)]
             log = (OUT / "logs" / f"{name.lstrip('-')}.log").open("a")
             running[name] = subprocess.Popen(
                 [sys.executable, "-I", __file__, src, *args], stdout=log, stderr=log)
@@ -251,7 +253,11 @@ def main() -> None:
     ap.add_argument("--precheck", action="store_true")
     ap.add_argument("--project")
     ap.add_argument("--labelled", action="store_true")
+    # v1.5.1: another measurement's results and worktrees (default: v1.5's)
+    ap.add_argument("--out", type=Path, default=OUT)
+    ap.add_argument("--work", type=Path, default=WORK)
     a = ap.parse_args()
+    globals().update(OUT=a.out.expanduser().resolve(), WORK=a.work.expanduser().resolve())
     src = str(Path(a.src).resolve())
     OUT.mkdir(parents=True, exist_ok=True)
     if a.precheck:

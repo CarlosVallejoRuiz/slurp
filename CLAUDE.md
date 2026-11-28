@@ -245,6 +245,14 @@ uv sync --extra rust            # solo una
       - Python no aplica la regla: `@overload`, `@property`/`@x.setter` y `TYPE_CHECKING`
         conservan sus aristas.
       - Lo fijan `TestTSNameDeclaredTwiceInOneScope` y `TestPythonSameNameKeepsItsEdges`.
+      - Medido con los tres arreglos de la v1.5.1 (`docs/design/import-type-v1.5.1/resultados/`):
+        - aristas: +98 y −181 en los HEAD del banco;
+        - de 20 quitadas revisadas a mano, 6 eran llamadas reales de la primera copia;
+        - el banco no cambia el recall de ninguna pregunta.
+      - **Hueco que queda:** una declaración dentro del valor de un `const` que no es una
+        función no la emite `_TSVisitor`, pero `_TSCallVisitor` la recorre con el id de otra
+        declaración del mismo nombre. Son 15 aristas, todas en un bundle minificado de caddy
+        (`phantoms.py`).
     - **El default solo se resuelve a través de un import por defecto** (v1.5.1, §5 del
       mismo diseño, `_ts_default_symbol`). La regla «el único símbolo del nodo import» se
       aplicaba a cualquier nodo. Tras `import { other } from "./m"`, el nodo de

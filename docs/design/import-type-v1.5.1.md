@@ -5,6 +5,14 @@
 - **Registrado el 2026-11-28, antes de cambiar slurp y antes de medir.** El criterio del banco
   (sección 4) lo fijó el autor en estos términos; este documento entra en un commit propio,
   antes del arreglo.
+- **Ampliado por el autor tras la revisión a mano** (sección 6): nombres declarados dos veces e
+  import por defecto, en commits propios.
+- **Resultado** (`import-type-v1.5.1/resultados/medicion.md` y `revision-manual.md`):
+  - aristas: +98 y −181 en los 14 proyectos;
+  - revisión a mano: 20 de 20 añadidas correctas; de las quitadas, 14 de 20 eran falsas y 6
+    correctas (el coste del silencio);
+  - banco: el recall no cambia en ninguna pregunta, así que **cumple el criterio**; los juegos
+    etiquetados tampoco cambian.
 
 ## El problema
 
