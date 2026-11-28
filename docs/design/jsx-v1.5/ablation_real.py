@@ -13,7 +13,7 @@ the package (~/slurp-bench/v15/src/<commit>, made with `git archive` when missin
 
 Each graph is scored as bank_real.py does (recall at 4000 in markdown); v1.4 is the
 bank's own figure and the W2 prototype's recall (bank.py) is printed beside. One process
-at a time; the worktree is left at HEAD. Writes ~/slurp-bench/v15/ablation-PROJECT.json.
+at a time; the worktree is left at the bank repository's HEAD. Writes ~/slurp-bench/v15/ablation-PROJECT.json.
 """
 
 import json
@@ -89,7 +89,7 @@ def ablate(project: str) -> dict:
                 for qid, r in json.loads(res.stdout).items():
                     out.setdefault(qid, {"v14": v14[qid], "proto_w2": proto.get(qid)})[step] = r[0]
     finally:
-        _bank["_checkout"](work, "HEAD")
+        _bank["_back_to_head"](project, work)
     for qid, row in out.items():
         assert row["c210b1d"] == real[qid]["r"][0], (qid, row, real[qid]["r"])
         # which step moved it: the first commit whose recall differs from the one before

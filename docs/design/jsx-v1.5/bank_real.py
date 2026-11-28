@@ -60,6 +60,16 @@ def _checkout(work: Path, rev: str) -> None:
     _git(work, "clean", "-qfdx")
 
 
+def _back_to_head(project: str, work: Path) -> None:
+    """Leave *work* at the commit HEAD names in the bank's repository of *project*.
+
+    `checkout HEAD` inside a detached worktree changes nothing: HEAD is the worktree's
+    own, the last parent checked out. ablation_real.py and proto_vs_real.py said they left
+    their worktree at HEAD and left it at that parent (fixed in v1.5.1).
+    """
+    _checkout(work, _git(BENCH / "repos" / project, "rev-parse", "HEAD").strip())
+
+
 def _index_with(src: str, root: Path) -> dict:
     """index_project from the package under *src*, in a fresh interpreter's import state."""
     code = ("import json, sys; sys.path.insert(0, sys.argv[1]); "

@@ -8,7 +8,8 @@ runs here on v1.4.0's (~/slurp-bench/v15/src/v1.4.0; indexer.py is the same at 0
 where it was measured), in a subprocess. The implementation is the checkout's
 index_project. Both on the bank's HEAD (~/slurp-bench/repos/PROJECT, clean) or, with @REV,
 on a question's parent (the bank_real.py worktree checked out at REV, the bank's stored
-graph of REV as v1.4's). Every difference is printed with its file:line. Writes
+graph of REV as v1.4's; the worktree is then left at the bank repository's HEAD).
+Every difference is printed with its file:line. Writes
 ~/slurp-bench/v15/proto-vs-real-PROJECT[@REV].json.
 """
 
@@ -68,7 +69,7 @@ def compare(target: str) -> dict:
         real = index_project(repo)
     finally:
         if rev:
-            bank["_checkout"](repo, "HEAD")
+            bank["_back_to_head"](project, repo)
     proto = json.loads(out)
     v14 = {n["id"] for n in json.loads(base.read_text())["nodes"]}
     pn = {n["id"]: n for n in proto["nodes"]}
