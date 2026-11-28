@@ -850,7 +850,9 @@ por debajo de la carpeta que abre el editor (`~/Desktop/Slurp/`). Todos los coma
 de este documento (`uv run pytest`, `ruff check`, `uv build`, `git`) se ejecutan
 desde `~/Desktop/Slurp/slurp/`, que es donde vive este CLAUDE.md.
 
-**Estado actual:** v1.5.0 · 3264 tests · `ruff check .` limpio. JSX como `renders` y los
+**Estado actual:** v1.5.1 · 3330 tests · `ruff check .` limpio. Tres arreglos del grafo de
+llamadas de TypeScript (#107, nombres declarados dos veces, import por defecto): diseño, criterio
+y medición en `docs/design/import-type-v1.5.1.md` y `docs/design/import-type-v1.5.1/resultados/`. JSX como `renders` y los
 componentes de `memo`/`forwardRef` como nodos (#87): diseño, criterio y verificación en
 `docs/design/jsx-v1.5.md` y `docs/design/jsx-v1.5/resultados/`. Orden de la v1.4: diseño,
 regla de decisión y resultados en `docs/design/orden-v1.4.md` y `docs/design/orden-v1.4/resultados/`.
@@ -920,7 +922,7 @@ anterior al workflow (v1.0.7). Job `publish`: `environment: pypi`, `id-token: wr
 publish, publish solo con `workflow_dispatch`, build sin `if`, sin secrets, sin `${{ }}` dentro
 de un `run:`).
 El trusted publisher de PyPI aún no está configurado: de la 1.0.7 a la 1.3.0 se subieron a mano
-con `uv publish` (el autor, con su clave), y la 1.4.0 y la 1.5.0 se suben igual. Hasta la 1.4.0 el job `publish`
+con `uv publish` (el autor, con su clave), y la 1.4.0, la 1.5.0 y la 1.5.1 se suben igual. Hasta la 1.4.0 el job `publish`
 corría con cada tag y fallaba con `invalid-publisher`, dejando un despliegue fallido en `pypi`
 y una cruz roja en el commit (el `build` pasaba en Linux y sus ficheros eran idénticos a los
 locales); por eso pasó a ejecutarse solo a mano. Cuando el publisher esté configurado: "Run
@@ -955,6 +957,7 @@ No va en el paquete; `tests/test_latency_script.py` lo mantiene ejecutable.
 ├── docs/design/mcp-autonomo.md ← diseño aprobado de la v1.3 (#76, #77)
 ├── docs/design/orden-v1.4.md  ← diseño, criterio y regla de decisión del orden de la v1.4
 ├── docs/design/jsx-v1.5.md    ← diseño, criterio del banco y verificación de las aristas de JSX (#87)
+├── docs/design/import-type-v1.5.1.md ← #107, nombres declarados dos veces y default: criterio y medición
 ├── docs/design/mcp-autonomo/  ← verificación, medición con agentes (preparada) y sus scripts
 ├── README.md
 ├── USAGE.md

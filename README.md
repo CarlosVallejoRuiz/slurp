@@ -4,7 +4,7 @@
 
 # slurp
 
-![tests](https://img.shields.io/badge/tests-3082%20passed-brightgreen)
+![tests](https://img.shields.io/badge/tests-3330%20passed-brightgreen)
 ![python](https://img.shields.io/badge/python-3.12%2B-blue)
 ![license](https://img.shields.io/badge/license-MIT-lightgrey)
 ![pypi](https://img.shields.io/badge/PyPI-slurp--graph-orange)
@@ -1391,14 +1391,14 @@ slurp index . --force                     # replace a graph another tool wrote
 > `slurp init` builds slurp's graph in `graphify-out/slurp-graph.json` by default when
 > graphify's is there.
 
-Real output, v1.5.0 on PrismaStats (the paths are placeholders). The retrieval figures in
+Real output, v1.5.1 on PrismaStats (the paths are placeholders). The retrieval figures in
 [Choosing a budget](#choosing-a-budget) use this project's v1.2.0 graph, 1,582 nodes and
 1,852 edges; v1.5's React components add 56 nodes and the `renders` edges:
 
-<!-- example: index · slurp v1.5.0 · slurp index /path/to/prismastats -->
+<!-- example: index · slurp v1.5.1 · slurp index /path/to/prismastats -->
 ```
 Indexing /path/to/prismastats ...
-✓ 1638 nodes · 2284 edges · 185 files
+✓ 1638 nodes · 2285 edges · 185 files
   Parsers: Python (ast) · TypeScript (tree-sitter)
   Saved: /path/to/prismastats/graphify-out/graph.json
 
@@ -1643,12 +1643,12 @@ query commands keep the graph current on their own (see
 Every tree-sitter language falls back to a regex parser when its grammar is not
 installed. The fallback extracts strictly less — it cannot nest inner classes or
 reach into method bodies — so `slurp index` always prints which parser it used.
-Real output, v1.5.0 on PrismaStats without the `ts` extra (with it, the same
-project indexes to 1638 nodes and 2284 edges):
+Real output, v1.5.1 on PrismaStats without the `ts` extra (with it, the same
+project indexes to 1638 nodes and 2285 edges):
 
-<!-- example: index-fallback · slurp v1.5.0 · slurp index /path/to/prismastats, in a virtualenv without the ts extra -->
+<!-- example: index-fallback · slurp v1.5.1 · slurp index /path/to/prismastats, in a virtualenv without the ts extra -->
 ```
-✓ 1577 nodes · 2113 edges · 185 files
+✓ 1577 nodes · 2114 edges · 185 files
   Parsers: Python (ast) · TypeScript (regex fallback)
   Install the 'ts' extra for full TypeScript support:
     pip install "slurp-graph[ts]"
@@ -1958,6 +1958,60 @@ Pass a custom path with `--ignore-file path/to/.slurpignore`.
 - ✅ **v1.3.0** — slurp over MCP with no intervention: the graph follows the working tree in the CLI and over MCP (a manifest in `graph.json`, checked before every answer in 0.4 ms, refreshed within 2 s, graphify's graphs left read-only); `slurp init` builds slurp's own graph, approves the server and its tools for Claude Code and tells the agent when to use them; `--watch` polls instead of depending on watchdog; the MCP server negotiates protocol revisions up to 2026-07-28; the session log records every call; measured with agents: 9 of 10 sessions called slurp unprompted, with no approval asked
 - ✅ **v1.4.0** — A better ranking, measured: the semantic score reads a node's path and scope as well as its name, and the structural score is a PageRank personalised on the query — recall at `--budget 4000` 0.543 → 0.674 on six held-out projects of a 1,525-question bank from commit history, with the same tokens; warm queries 1.4–3.2× faster on all but the smallest reference graph, the first query on a freshly loaded graph up to 1.54× slower; `slurp explain` finds a graphify function by its name; `slurp_query` tells the agent when to pass 16000–32000
 - ✅ **v1.5.0** — React components have dependants: a JSX usage is a `renders` edge and components wrapped in React's `memo` or `forwardRef` are nodes — on PrismaStats, `Button` goes from no node to 32 production dependants and `HIGH`; recall at `--budget 4000` 0.674 → 0.677 on the six held-out projects of the bank, none lower; the TypeScript regex fallback no longer gives one function's calls to another; graphs from v1.4 are rebuilt before the first answer; `anthropic` becomes the `llm-anthropic` extra and `pathspec` goes
+- ✅ **v1.5.1** — Three older TypeScript call-graph fixes: an `import type` no longer hides the value import of the same module (#107); a name declared twice in one scope is silent on both branches instead of collecting every copy's calls, and the regex fallback keeps the edges of overloads and get/set pairs; a default import resolves only through a default import. The bank's recall does not move. Language extras install with pip or `uv tool`, and every install hint gives both forms
+
+### Upgrading to v1.5.1
+
+v1.5.1 fixes three ways the TypeScript call graph lost edges or put them on the wrong node, all
+older than v1.5. The first query after the upgrade re-indexes a graph v1.5.0 wrote (its
+manifest names the version); a graphify graph is never touched. What changes:
+
+- **An `import type` no longer hides the value import of the same module** (#107).
+  - `import type { X } from "./m"` written before `import { Y } from "./m"` (on tree-sitter,
+    also `import "./m"`) left no `calls` and no `renders` from that file to `./m`, on both
+    TypeScript branches.
+  - Now the value import counts wherever it stands. A type-only import alone still makes no
+    edge.
+  - On the 14 projects of the question bank: 90 edges more, 83 of them in hono.
+- **A name declared twice in one scope no longer collects every copy's calls.**
+  - tree-sitter gave all the declarations of one name the first one's node: hono declares
+    `const App` 103 times in one test file, each in its own test callback, and every copy's
+    calls and renders sat on the first.
+  - Such a name is now silent, as the regex fallback has been since v1.5: no edge points at it,
+    and the calls in its bodies go to the definition that holds them.
+  - Overload signatures, a getter with its setter, and methods of different classes are not
+    duplicates. The regex fallback used to drop every edge of function and method overloads
+    and of get/set pairs, and now keeps them.
+  - On the bank: 181 edges removed, 98 of them in one minified JavaScript bundle that caddy
+    keeps as test data and 71 in hono's tests. Of 20 drawn and checked by hand, 14 were false
+    and 6 were real calls of the first copy: silence costs those.
+  - A gap is left: a function declared inside a `const` whose value is not a function (in
+    `const x = new X(function () { function f() {} })`) is still read under another `f`'s
+    node. On the bank, 15 edges, all in that bundle.
+- **A default import resolves only through a default import.** After
+  `import { other } from "./m"`, the line `import D from "./m"` made `D()` an edge to
+  `other`. That default now makes no edge. No file of the bank has it.
+- **Measured on the 1,525-question bank,** every parent graph re-indexed, with the criterion of
+  v1.5 fixed again before measuring. No question's recall changes: validation stays at 0.677
+  and derivation at 0.737, and the labelled questions stay at 0.933 (PrismaStats) and 0.938
+  (slurp). Of 20 added edges drawn and checked by hand, 20 are right.
+- **Language extras install with pip or `uv tool`.** The extras table, and the hint
+  `slurp index` prints when a language falls back to regex, used to give `uv sync --extra …`,
+  which only works in a clone of the repository.
+  - Both now give `pip install "slurp-graph[ts]"` and `uv tool install "slurp-graph[ts]"`.
+  - `uv tool install` replaces the extras of an earlier install, so name every extra in one
+    command (`"slurp-graph[ts,java]"`).
+  - The hint names the extras of the languages that fell back. It used to name `ts` whatever
+    the language: a Java project without the `java` extra was told to install `ts`.
+  - The hints for a missing LLM package (`slurp explain` with anthropic or openai, and the
+    openai embeddings backend) gave `pip install` alone. They now give both forms too, from
+    the same place as `slurp index`'s.
+- Nothing else changes: the same commands, flags, MCP tools and `graph.json` format.
+
+Measurement records, in Spanish:
+[design](https://github.com/CarlosVallejoRuiz/slurp/blob/main/docs/design/import-type-v1.5.1.md),
+[measurement](https://github.com/CarlosVallejoRuiz/slurp/blob/main/docs/design/import-type-v1.5.1/resultados/medicion.md),
+[hand check](https://github.com/CarlosVallejoRuiz/slurp/blob/main/docs/design/import-type-v1.5.1/resultados/revision-manual.md).
 
 ### Upgrading to v1.5.0
 
