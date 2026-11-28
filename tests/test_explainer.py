@@ -10,6 +10,7 @@ import networkx as nx
 import pytest
 from click.testing import CliRunner
 
+from slurp import _extras
 from slurp.cli import cli
 from slurp.explainer import (
     DEFAULT_MODELS,
@@ -408,10 +409,13 @@ class TestCallLLM:
             return real(name, *args, **kwargs)
 
         monkeypatch.setattr(builtins, "__import__", blocked)
-        # anthropic is the llm-anthropic extra since v1.5, as openai is llm-openai.
+        # anthropic is the llm-anthropic extra since v1.5, as openai is llm-openai. Since
+        # v1.5.1 the hint gives pip and uv tool, from the helper slurp index uses too.
         with pytest.raises(SlurpExplainError,
-                           match=re.escape('pip install "slurp-graph[llm-anthropic]"')):
+                           match=re.escape('pip install "slurp-graph[llm-anthropic]"')) as exc:
             _call_llm("hi", LLMConfig(provider="anthropic", api_key="k"))
+        assert 'uv tool install "slurp-graph[llm-anthropic]"' in str(exc.value)
+        assert str(exc.value).endswith(_extras.install_text(["llm-anthropic"]))
 
     def test_missing_openai_sdk_message(self, monkeypatch):
         import builtins
@@ -424,8 +428,10 @@ class TestCallLLM:
 
         monkeypatch.setattr(builtins, "__import__", blocked)
         with pytest.raises(SlurpExplainError,
-                           match=re.escape('pip install "slurp-graph[llm-openai]"')):
+                           match=re.escape('pip install "slurp-graph[llm-openai]"')) as exc:
             _call_llm("hi", LLMConfig(provider="openai", api_key="k"))
+        assert 'uv tool install "slurp-graph[llm-openai]"' in str(exc.value)
+        assert str(exc.value).endswith(_extras.install_text(["llm-openai"]))
 
     def test_missing_anthropic_key_message(self, monkeypatch):
         pytest.importorskip("anthropic")

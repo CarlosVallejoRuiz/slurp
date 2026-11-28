@@ -16,6 +16,7 @@ from pathlib import Path
 
 import networkx as nx
 
+from slurp._extras import install_text
 from slurp.budget import count_tokens
 from slurp._graphutils import (
     _call_graph_gap,
@@ -781,7 +782,7 @@ def _call_anthropic(prompt: str, config: LLMConfig) -> str:
         raise SlurpExplainError(
             "The anthropic provider needs the anthropic package, which is the "
             "llm-anthropic extra since slurp 1.5.\n"
-            'Install it with: pip install "slurp-graph[llm-anthropic]"'
+            + install_text(["llm-anthropic"])
         ) from None
     _require(
         bool(config.api_key),
@@ -827,7 +828,7 @@ def _call_openai(prompt: str, config: LLMConfig) -> str:
         raise SlurpExplainError(
             "The openai provider needs the openai package, which is the "
             "llm-openai extra.\n"
-            'Install it with: pip install "slurp-graph[llm-openai]"'
+            + install_text(["llm-openai"])
         ) from None
     _require(
         bool(config.api_key),

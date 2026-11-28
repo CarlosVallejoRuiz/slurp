@@ -16,6 +16,7 @@ from rich.text import Text
 
 from slurp import __version__
 from slurp import graphfile as _graphfile
+from slurp._extras import install_lines
 from slurp._graphutils import _LANGUAGE_BY_EXT, _left_out
 from slurp.audit import log_query, read_audit, top_nodes_from_audit
 # Imported at module level because the --price-model choices are built at decoration time.
@@ -1749,11 +1750,9 @@ _LANGUAGE_EXTRAS = {
 def _install_hint(summary: list[tuple[str, str, bool]]) -> list[str]:
     """Lines telling how to install the extras of the languages that fell back to regex.
 
-    # DECISION (v1.5.1): until v1.5.0 this gave uv's command for syncing a clone's
-    # extras, which only works in a clone of the repository, and named the ts extra
-    # whatever language had fallen back. An installed slurp takes extras with the tool that installed it:
-    # pip adds them to what is there; `uv tool install` replaces the extras of the
-    # earlier install, so every extra in use goes in one command.
+    # DECISION (v1.5.1): the commands come from slurp._extras, like every install hint
+    # (see there why pip and uv tool). Until v1.5.0 this one also named the ts extra
+    # whatever language had fallen back.
     """
     languages = [lang for lang, _, fallback in summary if fallback and lang in _LANGUAGE_EXTRAS]
     extras = list(dict.fromkeys(_LANGUAGE_EXTRAS[lang] for lang in languages))
@@ -1764,14 +1763,13 @@ def _install_hint(summary: list[tuple[str, str, bool]]) -> list[str]:
         return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} and {items[-1]}"
 
     noun = "extra" if len(extras) == 1 else "extras"
-    spec = f'"slurp-graph[{",".join(extras)}]"'
+    pip, uv_tool, note = install_lines(extras)
     return [
         f"  Install the {_and([repr(e) for e in extras])} {noun} for full "
         f"{_and(languages)} support:",
-        f"    pip install {spec}",
-        f"    uv tool install {spec}",
-        "  uv tool install replaces the extras installed before: name every extra you use "
-        'in one command, as in "slurp-graph[ts,java]".',
+        f"    {pip}",
+        f"    {uv_tool}",
+        f"  {note}",
     ]
 
 

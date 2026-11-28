@@ -8,6 +8,7 @@ import networkx as nx
 import pytest
 from click.testing import CliRunner
 
+from slurp import _extras
 from slurp.cli import cli
 from slurp.scorer import (
     _pagerank,
@@ -419,8 +420,12 @@ class TestCosineSimHelper:
 class TestEmbedOpenAIImport:
     def test_raises_import_error_if_not_installed(self):
         with patch.dict(sys.modules, {"openai": None}):
-            with pytest.raises(ImportError, match=r'pip install "slurp-graph\[llm-openai\]"'):
+            with pytest.raises(ImportError,
+                               match=r'pip install "slurp-graph\[llm-openai\]"') as exc:
                 _embed_openai(["hello"])
+        # v1.5.1: pip and uv tool, from the helper every install hint uses
+        assert 'uv tool install "slurp-graph[llm-openai]"' in str(exc.value)
+        assert str(exc.value).endswith(_extras.install_text(["llm-openai"]))
 
     def test_error_message_mentions_openai(self):
         with patch.dict(sys.modules, {"openai": None}):

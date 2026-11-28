@@ -8,6 +8,7 @@ from collections import Counter
 
 import networkx as nx
 
+from slurp._extras import install_text
 from slurp._graphutils import _left_out, _tokenize
 
 # DECISION (v1.4, docs/design/orden-v1.4.md, accepted in
@@ -389,7 +390,7 @@ def _embed_openai(texts: list[str]) -> list[list[float]]:
         raise ImportError(
             "The openai backend needs the openai package, which is the llm-openai "
             "extra.\n"
-            'Install it with: pip install "slurp-graph[llm-openai]"'
+            + install_text(["llm-openai"])
         )
     client = openai.OpenAI()
     response = client.embeddings.create(model="text-embedding-3-small", input=texts)

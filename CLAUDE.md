@@ -116,8 +116,14 @@ uv sync --extra rust            # solo una
   - Hasta la v1.5.0 daba el comando de uv para sincronizar un clon, que solo vale dentro
     del repositorio.
   - Además nombraba el extra `ts` aunque el lenguaje en fallback fuera otro.
-  - Ningún texto del paquete sugiere ya ese comando:
-    `test_no_message_of_the_package_suggests_uv_sync` lo vigila.
+  - **Todos los avisos de instalación salen de `slurp/_extras.py`** (`install_lines`,
+    `install_text`): el de `slurp index`, los de explain cuando falta el paquete de
+    anthropic u openai, y el del backend de embeddings de openai. Así no vuelven a
+    desincronizarse. Hasta la v1.5.1 esos tres daban solo `pip install`, que no llega a un
+    slurp instalado con `uv tool`.
+  - Ningún texto del paquete sugiere ya `uv sync`, y ninguna función con un texto que diga
+    `pip install` deja de tener otro con `uv tool install`.
+    `test_no_install_hint_suggests_uv_sync_or_pip_without_uv_tool` lo vigila.
 - **`_tree_is_broken(tree)`** — una gramática que devuelve un árbol con nodos
   `ERROR` no lanza excepción: el visitor la recorre y pierde declaraciones
   enteras en silencio. Tras **cada** parseo se comprueba `root_node.has_error`;
@@ -982,7 +988,8 @@ No va en el paquete; `tests/test_latency_script.py` lo mantiene ejecutable.
 │   ├── evaluator.py       ← benchmark de calidad con LLM judge (slurp eval)
 │   ├── suggester.py       ← propone queries de seguimiento desde la frontera del subgrafo
 │   ├── impact.py          ← radio de impacto de editar un fichero, sin segundo snapshot
-│   └── _graphutils.py     ← utilidades compartidas entre módulos que leen el grafo
+│   ├── _graphutils.py     ← utilidades compartidas entre módulos que leen el grafo
+│   └── _extras.py         ← cómo instalar un extra (pip y uv tool): todos los avisos salen de aquí
 └── tests/
     ├── __init__.py
     ├── conftest.py
@@ -1017,7 +1024,8 @@ No va en el paquete; `tests/test_latency_script.py` lo mantiene ejecutable.
     ├── test_explainer.py
     ├── test_evaluator.py
     ├── test_suggester.py
-    └── test_impact.py
+    ├── test_impact.py
+    └── test_extras.py
 ```
 
 ---

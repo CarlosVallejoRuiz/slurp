@@ -1102,13 +1102,38 @@ class TestParserSummaryCLI:
         assert "Install the" not in result.output
         assert "slurp-graph[" not in result.output
 
-    def test_no_message_of_the_package_suggests_uv_sync(self):
+    def test_the_hint_takes_its_commands_from_the_shared_helper(self, tmp_path, monkeypatch):
+        from slurp import _extras
+        monkeypatch.setattr(indexer_mod, "_TREE_SITTER_AVAILABLE", False)
+        lines = self._run(tmp_path, ts=True).output.splitlines()
+        pip, uv_tool, note = _extras.install_lines(["ts"])
+        start = lines.index("  Install the 'ts' extra for full TypeScript support:")
+        assert lines[start + 1:start + 4] == [f"    {pip}", f"    {uv_tool}", f"  {note}"]
+
+    def test_no_install_hint_suggests_uv_sync_or_pip_without_uv_tool(self):
         # `uv sync --extra X` only works in a clone of the repository (and drops the
         # extras it is not given); an installed slurp takes extras with pip or uv tool.
+        # v1.5.1: and a hint that gives `pip install` gives `uv tool install` too — every
+        # function of the package with a string saying `pip install` has one saying
+        # `uv tool install` (in practice, only slurp._extras writes the commands).
+        import ast
         package = Path(indexer_mod.__file__).parent
-        offenders = [str(p.relative_to(package)) for p in sorted(package.rglob("*.py"))
-                     if "uv sync" in p.read_text(encoding="utf-8")]
-        assert offenders == []
+        uv_sync, pip_alone = [], []
+        for path in sorted(package.rglob("*.py")):
+            text = path.read_text(encoding="utf-8")
+            rel = str(path.relative_to(package))
+            if "uv sync" in text:
+                uv_sync.append(rel)
+            for fn in ast.walk(ast.parse(text)):
+                if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    continue
+                strings = [n.value for n in ast.walk(fn)
+                           if isinstance(n, ast.Constant) and isinstance(n.value, str)]
+                if (any("pip install" in s for s in strings)
+                        and not any("uv tool install" in s for s in strings)):
+                    pip_alone.append(f"{rel}:{fn.lineno} {fn.name}")
+        assert uv_sync == []
+        assert pip_alone == []
 
     def test_parsers_line_precedes_saved_line(self, tmp_path):
         result = self._run(tmp_path)
