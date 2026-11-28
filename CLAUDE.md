@@ -231,6 +231,20 @@ uv sync --extra rust            # solo una
         Dos imports de valores siguen quedándose con el primero.
       - Un `export … from` no crea nodo import en ninguna rama.
       - Lo fija `TestTSTypeImportDoesNotHideTheValueImport`.
+    - **Un nombre declarado dos veces en un ámbito es silencio en las dos ramas** (v1.5.1,
+      §6 del mismo diseño). Un id así (`_ts_ambiguous_ids`) no es destino de nada, sus cuerpos
+      no son suyos (las llamadas van a la definición que lo contiene; en tree-sitter
+      `_TSCallVisitor._caller`, y la declaración se sigue apilando para que los ids de dentro
+      coincidan con los de `_TSVisitor`), y lo declarado dentro de él tampoco.
+      - Hasta la v1.5.0 tree-sitter juntaba las copias en el nodo de la primera: hono declara
+        `const App` 103 veces en un fichero de tests.
+      - Solo duplicados de verdad: las firmas sin cuerpo (`_TS_NO_BODY`) no cuentan, y `get x`
+        y `set x` son claves distintas (`_TS_ACCESSOR`).
+      - La rama regex cuenta una vez por cuerpo distinto. Contaba cada nodo, y las sobrecargas
+        y los pares get/set perdían todas sus aristas.
+      - Python no aplica la regla: `@overload`, `@property`/`@x.setter` y `TYPE_CHECKING`
+        conservan sus aristas.
+      - Lo fijan `TestTSNameDeclaredTwiceInOneScope` y `TestPythonSameNameKeepsItsEdges`.
     - **Falso positivo conocido, anterior y sin arreglar** (§5 del mismo diseño):
       `import { other } from "./m"` seguido de `import D from "./m"` hace que `D()` salga
       `calls → other`. El default se resuelve con «el único símbolo del nodo» y el nodo que

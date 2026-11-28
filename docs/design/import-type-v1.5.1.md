@@ -93,3 +93,37 @@ Dialog2();          // sale `calls → other`
 - Queda documentado con un test `xfail(strict=True)` y pendiente de decisión del autor. Un
   arreglo posible, de una línea: aplicar la regla del default solo si el nodo import registra
   un import por defecto. No entra en #107.
+
+## 6. Ampliación del autor tras la revisión a mano: nombres declarados dos veces
+
+La revisión a mano de las aristas nuevas de #107 encontró un falso positivo (H05).
+
+- **El caso.** `src/jsx/dom/index.test.tsx` de hono declara `const Child` diez veces, cada una en
+  su callback de test. tree-sitter las junta en un solo nodo, el de la L792, y le atribuía las
+  llamadas de todas las copias: `Child → useEffect` es del `Child` de la L2800.
+- **No lo introduce #107, ya existía.** En hono v1.5.0, 59 de 961 aristas `calls`/`renders` salían
+  de un id declarado varias veces en su fichero. #107 destapaba 7 más, todas falsas para su propia
+  declaración.
+- **Decisión del autor (opción 3): antes del banco, en commits separados y con tests primero.**
+  1. **La regla de la rama regex (v1.5) también en tree-sitter**, pero solo para duplicados de
+     verdad: el mismo nombre en el mismo ámbito, es decir, el mismo id.
+     - Un id así ni es destino de llamadas ni se queda con las de sus cuerpos, que pasan a la
+       definición que lo contiene; lo mismo vale para todo lo declarado dentro de él
+       (`_ts_ambiguous_ids`, común a las dos ramas).
+     - No son duplicados:
+       - las firmas de sobrecarga, que no tienen cuerpo;
+       - un getter y su setter (`get x`/`set x`), que son un accesor cada uno;
+       - métodos con el mismo nombre en clases distintas, que tienen otro id.
+     - En la rama regex, una declaración cuenta una vez por cuerpo distinto. En código sin punto
+       y coma, una firma de sobrecarga toma el cuerpo de su implementación, y es el mismo cuerpo.
+     - **La rama regex ya quitaba aristas en tres de esos casos:** sobrecargas de función,
+       sobrecargas de método y el par get/set. Contaba cada nodo como declaración. Se arregla
+       igual.
+     - Python no cambia. Tests en Python: `@overload`, `@property` con `@x.setter`, definiciones
+       en `if TYPE_CHECKING: … else: …` y el mismo método en dos clases conservan sus aristas.
+  2. **El default solo se resuelve a través de un import por defecto** (sección 5).
+  3. Medición con los tres arreglos juntos:
+     - aristas añadidas y quitadas en los 14 proyectos, por relación y por motivo;
+     - 20 añadidas revisadas a mano (un falso positivo detiene el trabajo);
+     - 20 quitadas revisadas a mano, para comprobar que eran falsas;
+     - el banco, con el criterio de la sección 4.

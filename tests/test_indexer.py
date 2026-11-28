@@ -4061,6 +4061,160 @@ class TestTSTypeImportDoesNotHideTheValueImport:
         assert not any(k.startswith("_") for n in graph["nodes"] for k in n)
 
 
+def _index_files(tmp_path, files: dict[str, str]) -> dict:
+    for rel, text in files.items():
+        path = tmp_path / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    return indexer_mod.index_project(tmp_path)
+
+
+def _flow(graph: dict) -> set[tuple[str, str]]:
+    """(source, target) of every calls and renders edge."""
+    return {(e["source"], e["target"]) for e in graph["links"]
+            if e["relation"] in ("calls", "renders")}
+
+
+class TestTSNameDeclaredTwiceInOneScope:
+    """v1.5.1: a name declared twice in one scope (one id) is ambiguous on both branches:
+    no call or JSX usage points at it, and the calls in its bodies go to the enclosing
+    definition. Until v1.5.0 tree-sitter merged every copy into the first one's node
+    (hono: `const Child` ten times in one test file, each copy's calls on the first).
+    Only real duplicates count: overload signatures have no body, and a getter and a
+    setter are one accessor each."""
+
+    BOTH = pytest.mark.parametrize("tree_sitter", [True, False], ids=["treesitter", "regex"])
+
+    _HOOKS = ("export function useA() { return 1; }\nexport function useB() { return 2; }\n"
+              "export function useC() { return 3; }\n")
+
+    def _graph(self, tmp_path, monkeypatch, tree_sitter, source, name="m.tsx"):
+        if tree_sitter and not _TREE_SITTER_AVAILABLE:
+            pytest.skip("requires the 'ts' extra")
+        monkeypatch.setattr(indexer_mod, "_TREE_SITTER_AVAILABLE", tree_sitter)
+        return _index_files(tmp_path, {name: source, "h.ts": self._HOOKS})
+
+    # -- real duplicates: silence ---------------------------------------------------
+
+    _DUP = ("import { useA, useB, useC } from './h';\n"
+            "describe('a', () => {\n  const Child = () => { return useA(); };\n});\n"
+            "describe('b', () => {\n  const Child = () => {\n"
+            "    const inner = () => useC();\n    return useB() + inner();\n  };\n});\n"
+            "describe('c', () => {\n  const App = () => { return <Child />; };\n"
+            "  const Other = () => Child();\n});\n")
+
+    @BOTH
+    def test_a_real_duplicate_is_neither_caller_nor_target(self, tmp_path, monkeypatch,
+                                                         tree_sitter):
+        flow = _flow(self._graph(tmp_path, monkeypatch, tree_sitter, self._DUP))
+        touching = {p for p in flow if "m.Child" in (p[0], p[1])
+                    or p[0].startswith("m.Child.") or p[1].startswith("m.Child.")}
+        assert touching == set()
+        # App and Other are declared once: they keep their own (unresolved) bodies
+        assert not {p for p in flow if p[0] in ("m.App", "m.Other")}
+
+    def test_on_tree_sitter_the_duplicate_bodies_calls_go_to_the_enclosing_scope(
+            self, tmp_path, monkeypatch):
+        # the copies sit in anonymous callbacks, whose calls belong to the module
+        flow = _flow(self._graph(tmp_path, monkeypatch, True, self._DUP))
+        assert {("m", "h.useA"), ("m", "h.useB"), ("m", "h.useC")} <= flow
+
+    # (Two functions each declaring their own `helper`, the v1.5 regex case, is
+    # TestTSCallEdges.test_a_name_declared_twice_in_a_file_is_never_a_call_target.)
+
+    # -- not duplicates: every edge kept ------------------------------------------
+
+    @BOTH
+    @pytest.mark.parametrize("semi", [";", ""], ids=["semicolons", "no-semicolons"])
+    def test_overload_signatures_are_not_declarations(self, tmp_path, monkeypatch,
+                                                       tree_sitter, semi):
+        source = (f"export function parse(x: string): string{semi}\n"
+                  f"export function parse(x: number): number{semi}\n"
+                  "export function parse(x: any): any {\n"
+                  f"  return impl(x){semi}\n}}\n"
+                  f"function impl(x: any) {{ return x{semi} }}\n"
+                  f"export function use() {{ return parse(1){semi} }}\n")
+        flow = _flow(self._graph(tmp_path, monkeypatch, tree_sitter, source, name="m.ts"))
+        assert flow == {("m.parse", "m.impl"), ("m.use", "m.parse")}
+
+    @BOTH
+    def test_method_overload_signatures_are_not_declarations(self, tmp_path, monkeypatch,
+                                                              tree_sitter):
+        source = ("export class P {\n  parse(x: string): string;\n  parse(x: number): number;\n"
+                  "  parse(x: any): any { return impl(x); }\n"
+                  "  use() { return this.parse(1); }\n}\n"
+                  "function impl(x: any) { return x; }\n")
+        flow = _flow(self._graph(tmp_path, monkeypatch, tree_sitter, source, name="m.ts"))
+        assert flow == {("m.P.parse", "m.impl"), ("m.P.use", "m.P.parse")}
+
+    @BOTH
+    def test_a_getter_and_its_setter_are_one_member(self, tmp_path, monkeypatch, tree_sitter):
+        source = ("export class Box {\n  get size() { return measure(); }\n"
+                  "  set size(v: number) { store(v); }\n}\n"
+                  "function measure() { return 1; }\nfunction store(v: number) { return v; }\n")
+        flow = _flow(self._graph(tmp_path, monkeypatch, tree_sitter, source, name="m.ts"))
+        assert flow == {("m.Box.size", "m.measure"), ("m.Box.size", "m.store")}
+
+    @BOTH
+    def test_same_method_name_in_two_classes(self, tmp_path, monkeypatch, tree_sitter):
+        source = ("class A { run() { return helperA(); } }\n"
+                  "class B { run() { return helperB(); }\n  go() { return this.run(); } }\n"
+                  "function helperA() { return 1; }\nfunction helperB() { return 2; }\n")
+        flow = _flow(self._graph(tmp_path, monkeypatch, tree_sitter, source, name="m.ts"))
+        assert flow == {("m.A.run", "m.helperA"), ("m.B.run", "m.helperB"),
+                        ("m.B.go", "m.B.run")}
+
+    @BOTH
+    def test_an_abstract_signature_is_still_a_target(self, tmp_path, monkeypatch, tree_sitter):
+        source = "export abstract class S {\n  abstract f(): void;\n  g() { return this.f(); }\n}\n"
+        flow = _flow(self._graph(tmp_path, monkeypatch, tree_sitter, source, name="m.ts"))
+        assert flow == {("m.S.g", "m.S.f")}
+
+    @BOTH
+    def test_no_private_key_reaches_the_graph(self, tmp_path, monkeypatch, tree_sitter):
+        graph = self._graph(tmp_path, monkeypatch, tree_sitter, self._DUP)
+        assert not any(k.startswith("_") for n in graph["nodes"] for k in n)
+
+
+class TestPythonSameNameKeepsItsEdges:
+    """v1.5.1: the rule for names declared twice is TypeScript's. Python's ways of
+    declaring a name twice on purpose keep every edge."""
+
+    def test_overload(self, tmp_path):
+        flow = _flow(_index_files(tmp_path, {"m.py": (
+            "from typing import overload\n\n"
+            "@overload\ndef parse(x: int) -> int: ...\n"
+            "@overload\ndef parse(x: str) -> str: ...\n"
+            "def parse(x):\n    return impl(x)\n\n"
+            "def impl(x):\n    return x\n\n"
+            "def use():\n    return parse(1)\n")}))
+        assert flow == {("m.parse", "m.impl"), ("m.use", "m.parse")}
+
+    def test_property_and_its_setter(self, tmp_path):
+        flow = _flow(_index_files(tmp_path, {"m.py": (
+            "class Box:\n    @property\n    def size(self):\n        return measure()\n\n"
+            "    @size.setter\n    def size(self, v):\n        store(v)\n\n"
+            "def measure():\n    return 1\n\ndef store(v):\n    return v\n")}))
+        assert flow == {("m.Box.size", "m.measure"), ("m.Box.size", "m.store")}
+
+    def test_type_checking_branches(self, tmp_path):
+        flow = _flow(_index_files(tmp_path, {"m.py": (
+            "from typing import TYPE_CHECKING\n\n"
+            "if TYPE_CHECKING:\n    def helper() -> int: ...\n"
+            "else:\n    def helper():\n        return compute()\n\n"
+            "def compute():\n    return 1\n\ndef use():\n    return helper()\n")}))
+        assert flow == {("m.helper", "m.compute"), ("m.use", "m.helper")}
+
+    def test_same_method_name_in_two_classes(self, tmp_path):
+        flow = _flow(_index_files(tmp_path, {"m.py": (
+            "class A:\n    def run(self):\n        return helper_a()\n\n"
+            "class B:\n    def run(self):\n        return helper_b()\n\n"
+            "    def go(self):\n        return self.run()\n\n"
+            "def helper_a():\n    return 1\n\ndef helper_b():\n    return 2\n")}))
+        assert flow == {("m.A.run", "m.helper_a"), ("m.B.run", "m.helper_b"),
+                        ("m.B.go", "m.B.run")}
+
+
 class TestTSModulePathResolution:
     """_ts_resolve_module_path — specifier to dotted module id."""
 

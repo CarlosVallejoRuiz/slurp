@@ -987,6 +987,34 @@ def _ts_parse_import_clause(node, text) -> tuple[str, dict[str, str]]:
 _TS_IMPORTED_SYMBOLS = "_imported_symbols"
 _TS_SOURCE_MODULE = "_source_module"
 _TS_IMPORT_KIND = "_import_type"
+# Private marks on tree-sitter declaration nodes, read by _ts_ambiguous_ids.
+_TS_NO_BODY = "_ts_no_body"
+_TS_ACCESSOR = "_ts_accessor"
+
+
+def _ts_ambiguous_ids(declarations: list[tuple[str, str]], ids) -> set[str]:
+    """Ids of a file that a call must neither reach nor be attributed to.
+
+    # DECISION (v1.5.1, docs/design/import-type-v1.5.1.md §6): a name declared
+    # twice in one scope gives two declarations one id and one node (the first),
+    # so every copy's calls landed on it and every call to the name pointed at it.
+    # hono declares `const App` 103 times in one test file, each inside its own
+    # anonymous callback. Ambiguity is silence, as in the cross-file resolvers:
+    # such an id is no target, its bodies are not its own (their calls go to the
+    # enclosing definition), and the same holds for every id declared inside it.
+    # Only real duplicates count: an overload signature has no body, and a getter
+    # and a setter are one accessor each (`get`/`set` keep apart in the key).
+
+    Args:
+        declarations: (id, accessor) once per declaration that has a body,
+            accessor being "get", "set" or "".
+        ids: Every function and class id of the file.
+    """
+    twice = {nid for (nid, _acc), n in Counter(declarations).items() if n > 1}
+    if not twice:
+        return set()
+    return {nid for nid in ids
+            if nid in twice or any(nid.startswith(f"{dup}.") for dup in twice)}
 
 
 # --- React components (v1.5, #87, docs/design/jsx-v1.5.md) ------------------
@@ -1207,10 +1235,21 @@ class _TSVisitor(_BaseVisitor):
             self._recurse(node)
             return
         lineno = node.start_point[0] + 1
+        # What _ts_ambiguous_ids needs to tell a real duplicate from an overload
+        # signature (no body) or the other half of a get/set pair.
+        extra: dict = {}
+        if node.type in self._SIGNATURES:
+            extra[_TS_NO_BODY] = True
+        accessor = next((c.type for c in node.children if c.type in ("get", "set")), "")
+        if accessor:
+            extra[_TS_ACCESSOR] = accessor
         nid = self._emit(name, ntype, lineno,
                          return_type=_ts_return_name(
-                             self._text(node.child_by_field_name("return_type"))))
+                             self._text(node.child_by_field_name("return_type"))),
+                         **extra)
         self._descend(node, nid)
+
+    _SIGNATURES = frozenset({"function_signature", "abstract_method_signature"})
 
     visit_function_declaration = _visit_decl
     visit_generator_function_declaration = _visit_decl
@@ -1333,9 +1372,13 @@ class _TSCallVisitor(_BaseVisitor):
         symbols: dict[str, str],
         imports: dict[str, tuple[str, str]] | None = None,
         records: list[dict] | None = None,
+        ambiguous: set[str] | None = None,
     ) -> None:
         super().__init__(rel_path, file_id)
         self.symbols = symbols
+        # Ids declared twice in one scope (_ts_ambiguous_ids): still scopes, so the
+        # ids inside them match _TSVisitor's, but never a caller nor a target.
+        self.ambiguous = ambiguous or set()
         # Local binding -> (import node id, exported name), from _TSVisitor.
         self.imports = imports or {}
         # Import node id -> module, to tell React's memo/forwardRef/lazy apart.
@@ -1364,6 +1407,11 @@ class _TSCallVisitor(_BaseVisitor):
     def _pop(self) -> None:
         self._scope.pop()
         self._kinds.pop()
+
+    @property
+    def _caller(self) -> str:
+        """The innermost scope a call is attributed to: not an ambiguous id."""
+        return next(nid for nid in reversed(self._scope) if nid not in self.ambiguous)
 
     def _lookup_name(self, name: str) -> str | None:
         """Resolve a bare name outward through function and module scopes.
@@ -1445,11 +1493,12 @@ class _TSCallVisitor(_BaseVisitor):
         return target if self.symbols.get(target) == "class" else None
 
     def _add(self, target: str, symbol: str | None = None) -> None:
-        key = (self._parent, target, symbol)
+        caller = self._caller
+        key = (caller, target, symbol)
         if key in self._seen:
             return
         self._seen.add(key)
-        edge = {"source": self._parent, "target": target, "relation": "calls"}
+        edge = {"source": caller, "target": target, "relation": "calls"}
         if symbol is not None:
             edge[_PENDING_SYMBOL] = symbol
         self.edges.append(edge)
@@ -1503,7 +1552,8 @@ class _TSCallVisitor(_BaseVisitor):
         if name and value is not None and value.type == "call_expression":
             nid = f"{self._parent}.{name}"
             wrapped = _ts_unwrap_component(value, self.imports, self._labels, self._text)
-            if wrapped is not None and wrapped[0] == "inline" and nid in self.symbols:
+            if wrapped is not None and wrapped[0] == "inline" and (
+                    nid in self.symbols or nid in self.ambiguous):
                 self._locals.append({})
                 self._push(nid, "function")
                 self._recurse(wrapped[1])
@@ -1523,7 +1573,7 @@ class _TSCallVisitor(_BaseVisitor):
         # _TSVisitor, so its body belongs to that node, not the enclosing one.
         if name and value is not None and value.type in ("arrow_function", "function", "function_expression"):
             nid = f"{self._parent}.{name}"
-            if nid in self.symbols:
+            if nid in self.symbols or nid in self.ambiguous:
                 self._locals.append({})
                 self._push(nid, "function")
                 self._recurse(value)
@@ -1562,14 +1612,14 @@ class _TSCallVisitor(_BaseVisitor):
         name = node.child_by_field_name("name")
         if name is not None:
             if name.type == "identifier":
-                self._resolve_render_name(self._text(name), self._parent)
+                self._resolve_render_name(self._text(name), self._caller)
             elif name.type == "member_expression":
                 # <Dialog.Root /> with `import * as Dialog`: the property is the symbol.
                 obj, prop = name.child_by_field_name("object"), name.child_by_field_name("property")
                 if obj is not None and prop is not None and obj.type == "identifier":
                     bound = self.imports.get(self._text(obj))
                     if bound is not None and bound[1] == "*":
-                        self._add_render(self._parent, bound[0], symbol=self._text(prop))
+                        self._add_render(self._caller, bound[0], symbol=self._text(prop))
             # jsx_namespace_name (<svg:rect>) and fragments: intrinsic, nothing to resolve.
         self._recurse(node)
 
@@ -1802,6 +1852,16 @@ def _ts_body_span(source: str, start: int) -> tuple[int, int] | None:
     return None
 
 
+def _ts_regex_accessor(lines: list[str], node: dict) -> str:
+    """"get" or "set" when *node*'s declaration line (of *lines*) is that accessor."""
+    location = str(node.get("source_location", ""))
+    if not location[1:].isdigit() or not 1 <= int(location[1:]) <= len(lines):
+        return ""
+    found = re.search(rf"(?<![\w$])(get|set)\s+{re.escape(node['label'])}\s*[(<]",
+                      lines[int(location[1:]) - 1])
+    return found.group(1) if found else ""
+
+
 def _ts_decl_offset(source: str, lineno: int, name: str) -> int | None:
     """Offset just past *name* on 1-based line *lineno*, the declaration's own line.
 
@@ -1835,18 +1895,38 @@ def _ts_regex_call_edges(
         Deduplicated `calls` edges. Only names that match a definition in this
         file resolve; everything else is skipped.
     """
+    clean = _ts_blank_noise(source)
+
+    # Each definition's body, found from its own declaration line.
+    defs = [n for n in nodes if n.get("type") in ("function", "class")]
+    bodies: list[tuple[dict, tuple[int, int]]] = []
+    for node in defs:
+        location = str(node.get("source_location", ""))
+        if not location.startswith("L") or not location[1:].isdigit():
+            continue
+        start = _ts_decl_offset(clean, int(location[1:]), node["label"])
+        if start is None:
+            continue
+        span = (_ts_wrapped_body_span(clean, start) if node.get(_TS_WRAPPED)
+                else _ts_body_span(clean, start))
+        if span is not None and span[1] > span[0]:
+            bodies.append((node, span))
+
     # DECISION: the regex parser emits an arrow const declared inside a function
     # at file level, so two `const helper` in two functions share one id and one
     # node (the first). A call to either would point at that one: wrong for the
     # other (PrismaStats: getRendimientoData -> the getGolesFavor of
-    # getDashboardData). An id declared twice is ambiguous, and ambiguity is
-    # silence: it is no call target, and its bodies are not its own (a call in
-    # one goes to the enclosing definition, as for any undelimited body).
-    declared = Counter(n["id"] for n in nodes if n.get("type") in ("function", "class"))
-    symbols = {
-        n["id"]: n["type"] for n in nodes
-        if n.get("type") in ("function", "class") and declared[n["id"]] == 1
-    }
+    # getDashboardData). An id declared twice is ambiguous: see _ts_ambiguous_ids,
+    # shared with tree-sitter. A declaration counts once per distinct body (v1.5.1):
+    # an overload signature has none, or, in code without semicolons, the same
+    # body as its implementation; a getter and its setter are apart. Until v1.5.0
+    # every node counted, so overloads and get/set pairs lost all their edges here.
+    clean_lines = clean.splitlines()
+    ambiguous = _ts_ambiguous_ids(
+        [(nid, acc) for nid, acc, _span in
+         {(n["id"], _ts_regex_accessor(clean_lines, n), span) for n, span in bodies}],
+        (n["id"] for n in defs))
+    symbols = {n["id"]: n["type"] for n in defs if n["id"] not in ambiguous}
     if not symbols:
         return []
 
@@ -1867,27 +1947,16 @@ def _ts_regex_call_edges(
         })
         modules.update({local: module_path for local in clause_bindings})
 
-    clean = _ts_blank_noise(source)
-
     # Function/method bodies, innermost-last, so a call can be attributed to the
     # smallest enclosing definition.
     spans: list[tuple[int, int, str, str | None]] = []
-    for node in nodes:
-        if node.get("type") not in ("function", "class") or node["id"] not in symbols:
-            continue
+    for node, span in bodies:
         nid = node["id"]
+        if nid not in symbols:
+            continue
         owner = nid.rsplit(".", 1)[0]
         class_id = owner if symbols.get(owner) == "class" else None
-        location = str(node.get("source_location", ""))
-        if not location.startswith("L") or not location[1:].isdigit():
-            continue
-        start = _ts_decl_offset(clean, int(location[1:]), node["label"])
-        if start is None:
-            continue
-        span = (_ts_wrapped_body_span(clean, start) if node.get(_TS_WRAPPED)
-                else _ts_body_span(clean, start))
-        if span is not None and span[1] > span[0]:
-            spans.append((span[0], span[1], nid, class_id))
+        spans.append((span[0], span[1], nid, class_id))
 
     def _enclosing(offset: int) -> tuple[str, str | None] | None:
         best: tuple[int, str, str | None] | None = None
@@ -2128,12 +2197,13 @@ def index_typescript(path: Path, root: Path | None = None) -> tuple[list[dict], 
             visitor = _TSVisitor(rel, fid)
             visitor.visit(tree.root_node)
 
-            symbols = {
-                n["id"]: n["type"]
-                for n in visitor.nodes
-                if n.get("type") in ("function", "class")
-            }
-            calls = _TSCallVisitor(rel, fid, symbols, visitor.imports, visitor.nodes)
+            defs = [n for n in visitor.nodes if n.get("type") in ("function", "class")]
+            ambiguous = _ts_ambiguous_ids(
+                [(n["id"], n.get(_TS_ACCESSOR, "")) for n in defs if not n.get(_TS_NO_BODY)],
+                (n["id"] for n in defs))
+            symbols = {n["id"]: n["type"] for n in defs if n["id"] not in ambiguous}
+            calls = _TSCallVisitor(rel, fid, symbols, visitor.imports, visitor.nodes,
+                                   ambiguous=ambiguous)
             calls.returns = {
                 n["label"]: n["return_type"] for n in visitor.nodes
                 if n.get("return_type") and n.get("type") == "function"
