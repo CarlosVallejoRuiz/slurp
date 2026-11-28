@@ -1653,6 +1653,9 @@ project indexes to 1638 nodes and 2284 edges):
   Install the 'ts' extra for full TypeScript support: uv sync --extra ts
 ```
 
+That hint's `uv sync --extra ts` only works in a clone of this repository; an installed
+slurp takes the extra with the commands under [Optional extras](#optional-extras).
+
 Python needs no extra (it uses the standard library). **Go, Lua, Elixir and
 PowerShell are indexed by regex as their primary parser** — no grammar is wired
 up for them, so their regex parser is the design rather than a degradation and
@@ -1660,19 +1663,23 @@ is never reported as a fallback.
 
 #### Optional extras
 
-| Extra | Languages | Install |
-|---|---|---|
-| `ts` | TypeScript, JavaScript | `uv sync --extra ts` |
-| `java` | Java | `uv sync --extra java` |
-| `rust` | Rust | `uv sync --extra rust` |
-| `csharp` | C# | `uv sync --extra csharp` |
-| `ruby` | Ruby | `uv sync --extra ruby` |
-| `php` | PHP | `uv sync --extra php` |
-| `kotlin` | Kotlin | `uv sync --extra kotlin` |
-| `scala` | Scala | `uv sync --extra scala` |
-| `swift` | Swift | `uv sync --extra swift` |
-| `cpp` | C, C++ | `uv sync --extra cpp` |
-| `all-languages` | All of the above | `uv sync --extra all-languages` |
+Install an extra with the tool you installed slurp with. pip adds it to what is already
+installed; `uv tool install` replaces the extras of the earlier install, so name every extra
+you want in one command: `uv tool install "slurp-graph[ts,java]"`.
+
+| Extra | Languages | pip | uv tool |
+|---|---|---|---|
+| `ts` | TypeScript, JavaScript | `pip install "slurp-graph[ts]"` | `uv tool install "slurp-graph[ts]"` |
+| `java` | Java | `pip install "slurp-graph[java]"` | `uv tool install "slurp-graph[java]"` |
+| `rust` | Rust | `pip install "slurp-graph[rust]"` | `uv tool install "slurp-graph[rust]"` |
+| `csharp` | C# | `pip install "slurp-graph[csharp]"` | `uv tool install "slurp-graph[csharp]"` |
+| `ruby` | Ruby | `pip install "slurp-graph[ruby]"` | `uv tool install "slurp-graph[ruby]"` |
+| `php` | PHP | `pip install "slurp-graph[php]"` | `uv tool install "slurp-graph[php]"` |
+| `kotlin` | Kotlin | `pip install "slurp-graph[kotlin]"` | `uv tool install "slurp-graph[kotlin]"` |
+| `scala` | Scala | `pip install "slurp-graph[scala]"` | `uv tool install "slurp-graph[scala]"` |
+| `swift` | Swift | `pip install "slurp-graph[swift]"` | `uv tool install "slurp-graph[swift]"` |
+| `cpp` | C, C++ | `pip install "slurp-graph[cpp]"` | `uv tool install "slurp-graph[cpp]"` |
+| `all-languages` | All of the above | `pip install "slurp-graph[all-languages]"` | `uv tool install "slurp-graph[all-languages]"` |
 
 Each language records what matters for navigating that ecosystem: Java and C#
 annotations/attributes (`@Service`, `[HttpGet]`) plus access modifiers, Rust

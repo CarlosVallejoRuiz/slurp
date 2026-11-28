@@ -27,7 +27,7 @@ slurp "auth flow" --graph graphify-out/graph.json --budget 4000
 The generated `graph.json` is fully compatible with graphify's format — you can mix both: index with `slurp index` today and switch to graphify later (or vice versa) without changing any other command.
 
 > **Install tree-sitter for better TypeScript coverage:**
-> `pip install "slurp-graph[ts]"` — adds tree-sitter and tree-sitter-typescript for precise TypeScript/TSX parsing. Without it, slurp falls back to regex (works for most common patterns).
+> `pip install "slurp-graph[ts]"` or `uv tool install "slurp-graph[ts]"` (with uv tool, name every extra you use in the same brackets: `"slurp-graph[ts,java]"`) — adds tree-sitter and tree-sitter-typescript for precise TypeScript/TSX parsing. Without it, slurp falls back to regex (works for most common patterns).
 
 ---
 
