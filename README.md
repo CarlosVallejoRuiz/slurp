@@ -2019,10 +2019,6 @@ and `diff`. What changes if you already use slurp:
   structural analysis and a note that names that command. `pathspec`, which nothing imported,
   is gone too (#44).
 - **Indexing takes 3–4 % longer**: PrismaStats 0.33 → 0.35 s, excalidraw 1.82 → 1.88 s.
-- **Known gap, older than v1.5.** An `import type { X } from "./m"` written before
-  `import { Y } from "./m"` hides the value import, so neither calls nor renders from that file
-  reach `./m`. Write the value import first, or one import with `type` inline
-  (`import { Y, type X } from "./m"`).
 - Nothing else changes: the same commands, flags and MCP tools (their descriptions now name
   `renders`), and `graph.json` with one more relation.
 
